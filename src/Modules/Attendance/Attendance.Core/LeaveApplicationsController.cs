@@ -111,20 +111,110 @@ namespace Attendance.Core
             };
         }
 
+        /// <summary>
+        /// 核准請假申請（待審核 → 已核准）。
+        /// TODO: 加入登入功能後，審核人改從登入資訊取得，不再由 request 傳入。
+        /// </summary>
         [HttpPost("{id:guid}/approve")]
-        // TODO 新增 response 類型
+        [ProducesResponseType<LeaveApplicationDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<ActionResult<LeaveApplicationDto>> ApproveLeaveApplication([FromRoute] Guid id,
             [FromBody] ApproveLeaveApplicationRequest request)
         {
-            throw new NotImplementedException();
+            // [Required] 已經保證 ReviewerId 不是 null。
+            // 但編譯器不知道，對 Nullable<Guid> 取 .Value 會出現 CS8629，所以用 ! 告訴它不會是 null。
+            var result = await _leaveApplicationService.ApproveAsync(id, request.ReviewerId!.Value);
+
+            if (result.IsSuccess)
+            {
+                return Ok(result.Value);
+            }
+
+            // 原則：換一個輸入值就能成功的是 400（欄位錯誤）；申請本身的狀態不允許的是 409。
+            return result.Error.Value switch
+            {
+                ApproveLeaveApplicationError.LeaveApplicationNotFound => NotFound(),
+
+                ApproveLeaveApplicationError.InvalidStatus =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "請假申請無法核准",
+                        detail: "只有待審核的請假申請可以核准。"),
+
+                // 以下三個錯誤都是 ReviewerId 這個欄位造成的，換一位審核人就能成功，所以用欄位錯誤。
+                // TODO: 審核人改從登入資訊取得後，就不是使用者輸入的欄位了：
+                //       SelfReviewNotAllowed 應改為 403，ReviewerNotFound／ReviewerNotEmployed 應改為 401 或 403。
+                ApproveLeaveApplicationError.SelfReviewNotAllowed =>
+                    FieldError(nameof(request.ReviewerId), "不能審核自己的請假申請。"),
+
+                ApproveLeaveApplicationError.ReviewerNotFound =>
+                    FieldError(nameof(request.ReviewerId), "找不到此審核人。"),
+
+                ApproveLeaveApplicationError.ReviewerNotEmployed =>
+                    FieldError(nameof(request.ReviewerId), "審核人今天不是在職狀態。"),
+
+                // 不用 404：網址指的是請假申請，而申請本身存在，只是對應的員工找不到（資料不一致）
+                ApproveLeaveApplicationError.EmployeeNotFound =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "找不到申請人",
+                        detail: "找不到此請假申請的申請人。"),
+
+                ApproveLeaveApplicationError.EmployeeNotEmployedOnDateRange =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "申請人不在職",
+                        detail: "申請人在送出後到職日或離職日有異動，請假期間內有不在職的日子。"),
+
+                _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
+            };
         }
 
+        /// <summary>
+        /// 退回請假申請（待審核 → 已退回）。退回後申請人可以修改並重新送出。
+        /// TODO: 加入登入功能後，審核人改從登入資訊取得，不再由 request 傳入。
+        /// </summary>
         [HttpPost("{id:guid}/reject")]
-        // TODO 新增 response 類型
+        [ProducesResponseType<LeaveApplicationDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<ActionResult<LeaveApplicationDto>> RejectLeaveApplication([FromRoute] Guid id,
             [FromBody] RejectLeaveApplicationRequest request)
         {
-            throw new NotImplementedException();
+            // ! 的原因同 ApproveLeaveApplication
+            var result = await _leaveApplicationService.RejectAsync(id, request.ReviewerId!.Value, request.RejectReason);
+
+            if (result.IsSuccess)
+            {
+                return Ok(result.Value);
+            }
+
+            // 400／409 的判斷原則同 ApproveLeaveApplication
+            return result.Error.Value switch
+            {
+                RejectLeaveApplicationError.LeaveApplicationNotFound => NotFound(),
+
+                RejectLeaveApplicationError.InvalidStatus =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "請假申請無法退回",
+                        detail: "只有待審核的請假申請可以退回。"),
+
+                // TODO: 審核人改從登入資訊取得後，改為 403／401，同 ApproveLeaveApplication
+                RejectLeaveApplicationError.SelfReviewNotAllowed =>
+                    FieldError(nameof(request.ReviewerId), "不能審核自己的請假申請。"),
+
+                RejectLeaveApplicationError.ReviewerNotFound =>
+                    FieldError(nameof(request.ReviewerId), "找不到此審核人。"),
+
+                RejectLeaveApplicationError.ReviewerNotEmployed =>
+                    FieldError(nameof(request.ReviewerId), "審核人今天不是在職狀態。"),
+
+                _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
+            };
         }
 
         /// <summary>回傳和 [Required] 驗證失敗相同格式的 400，前端可以用同一套方式顯示欄位錯誤。</summary>

@@ -158,5 +158,47 @@ namespace Attendance.Core
             await _repository.SaveChangesAsync();
             return leave.ToDto();
         }
+
+        /// <summary>
+        /// 退回申請（待審核 → 已退回）。
+        /// 不檢查申請人：退回不會讓申請產生效力，申請人離職或找不到時更需要能退回。
+        /// TODO: reviewerId 之後從登入資訊取得，例如 ICurrentUser
+        /// </summary>
+        public async Task<Result<LeaveApplicationDto, RejectLeaveApplicationError>> RejectAsync(
+            Guid leaveId,
+            Guid reviewerId,
+            string rejectReason)
+        {
+            var leave = await _repository.FindAsync(leaveId);
+            if (leave is null)
+            {
+                return RejectLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            if (!leave.CanReject)
+            {
+                return RejectLeaveApplicationError.InvalidStatus;
+            }
+            if (leave.EmployeeId == reviewerId)
+            {
+                return RejectLeaveApplicationError.SelfReviewNotAllowed;
+            }
+
+            // 用 GetLocalNow() 且只讀一次時鐘，原因同 ApproveAsync
+            var now = _timeProvider.GetLocalNow();
+            var today = DateOnly.FromDateTime(now.DateTime);
+            var reviewerEmploymentStatus = await _employeeDirectory.GetEmploymentStatusOnAsync(reviewerId, today);
+            if (reviewerEmploymentStatus is null)
+            {
+                return RejectLeaveApplicationError.ReviewerNotFound;
+            }
+            if (reviewerEmploymentStatus is not EmploymentStatus.Active)
+            {
+                return RejectLeaveApplicationError.ReviewerNotEmployed;
+            }
+
+            leave.Reject(reviewerId, rejectReason, now);
+            await _repository.SaveChangesAsync();
+            return leave.ToDto();
+        }
     }
 }
