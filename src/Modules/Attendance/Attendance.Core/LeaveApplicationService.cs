@@ -8,12 +8,15 @@ namespace Attendance.Core
         private readonly LeaveApplicationRepository _repository;
         // 跨模組只透過 Organization.Contracts 的介面查詢員工
         private readonly IEmployeeDirectory _employeeDirectory;
+        private readonly TimeProvider _timeProvider;
 
         public LeaveApplicationService(LeaveApplicationRepository repository,
-            IEmployeeDirectory employeeDirectory)
+            IEmployeeDirectory employeeDirectory,
+            TimeProvider timeProvider)
         {
             _repository = repository;
             _employeeDirectory = employeeDirectory;
+            _timeProvider = timeProvider;
         }
 
         /// <summary>
@@ -100,6 +103,60 @@ namespace Attendance.Core
                 TrySubmitOutcome.Overlapping => SubmitLeaveApplicationError.Overlapping,
                 var outcome => throw new InvalidOperationException($"未處理的送出結果：{outcome}"),
             };
+        }
+
+        /// <summary>
+        /// 核准申請
+        /// TODO: reviewerId 之後從登入資訊取得，例如 ICurrentUser
+        /// </summary>
+        public async Task<Result<LeaveApplicationDto, ApproveLeaveApplicationError>> ApproveAsync(
+            Guid leaveId,
+            Guid reviewerId)
+        {
+            var leave = await _repository.FindAsync(leaveId);
+            if (leave is null)
+            {
+                return ApproveLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            if (!leave.CanApprove)
+            {
+                return ApproveLeaveApplicationError.InvalidStatus;
+            }
+            if (leave.EmployeeId == reviewerId)
+            {
+                return ApproveLeaveApplicationError.SelfReviewNotAllowed;
+            }
+            // 用伺服器時區取「今天」，不能用 GetUtcNow()：台灣是 UTC+8，00:00–08:00 之間 UTC 的日期還是前一天。
+            // 整個操作只讀一次時鐘：「今天」和審核時間來自同一個時間點，午夜前後才不會落在不同天。
+            var now = _timeProvider.GetLocalNow();
+            var today = DateOnly.FromDateTime(now.DateTime);
+            var reviewerEmploymentStatus = await _employeeDirectory.GetEmploymentStatusOnAsync(reviewerId, today);
+            if (reviewerEmploymentStatus is null)
+            {
+                return ApproveLeaveApplicationError.ReviewerNotFound;
+            }
+            if (reviewerEmploymentStatus is not EmploymentStatus.Active)
+            {
+                return ApproveLeaveApplicationError.ReviewerNotEmployed;
+            }
+
+            // 送出之後員工可能已經離職，核准前再確認一次
+            var isEmployedThroughout = await _employeeDirectory.IsEmployedThroughoutAsync(
+                leave.EmployeeId,
+                leave.DateRange.Start,
+                leave.DateRange.End);
+            if (isEmployedThroughout is null)
+            {
+                return ApproveLeaveApplicationError.EmployeeNotFound;
+            }
+            if (isEmployedThroughout is false)
+            {
+                return ApproveLeaveApplicationError.EmployeeNotEmployedOnDateRange;
+            }
+
+            leave.Approve(reviewerId, now);
+            await _repository.SaveChangesAsync();
+            return leave.ToDto();
         }
     }
 }

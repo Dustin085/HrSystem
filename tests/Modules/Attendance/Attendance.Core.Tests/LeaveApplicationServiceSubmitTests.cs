@@ -43,7 +43,10 @@ public sealed class LeaveApplicationServiceSubmitTests : IDisposable
         // Service 使用自己的 DbContext，和準備資料、驗證結果用的 DbContext 分開，
         // 才能確認資料真的有寫進資料庫，而不是只改到記憶體中被追蹤的物件。
         _serviceDb = new AttendanceDbContext(_options);
-        _service = new LeaveApplicationService(new LeaveApplicationRepository(_serviceDb), _employeeDirectory);
+        _service = new LeaveApplicationService(
+            new LeaveApplicationRepository(_serviceDb),
+            _employeeDirectory,
+            TimeProvider.System);
     }
 
     public void Dispose()

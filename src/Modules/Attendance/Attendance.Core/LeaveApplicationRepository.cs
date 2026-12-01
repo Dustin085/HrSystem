@@ -93,5 +93,10 @@ namespace Attendance.Core
                 return TrySubmitOutcome.Submitted;
             });
         }
+
+        internal Task SaveChangesAsync()
+        {
+            return _db.SaveChangesAsync();
+        }
     }
 }

@@ -96,6 +96,25 @@ namespace Attendance.Core
 
                 // 送出時的重疊檢查會用「員工 + 狀態」篩選
                 builder.HasIndex(l => new { l.EmployeeId, l.Status });
+
+                // 樂觀並行控制。用 shadow property，entity 不需要多一個和業務無關的屬性。
+                // byte[] 是參考型別，EF 預設當作可以是 null，所以要明確設定 IsRequired()；
+                // SQL Server 會自動為 rowversion 欄位填值，實際上不會是 null。
+                var rowVersion = builder.Property<byte[]>("RowVersion")
+                    .IsRowVersion()
+                    .IsRequired()
+                    .HasColumnOrder(10);
+
+                // 單元測試使用 SQLite，它沒有 rowversion 型別，新增時不會自動填值，會違反 NOT NULL。
+                // 新增時給一個隨機值，讓測試可以執行。SQLite 更新時不會改變這個值，
+                // 所以無法用 SQLite 測試並行衝突。測試改用 SQL Server 之後，就可以移除這段。
+                // 正式環境用 SQL Server，這段不會生效，migration 也不受影響。
+                // 用名稱比對而不是 Database.IsSqlite()：IsSqlite() 在 SQLite 套件裡，
+                // 不值得為了這個判斷讓正式專案參照 SQLite。
+                if (Database.ProviderName == "Microsoft.EntityFrameworkCore.Sqlite")
+                {
+                    rowVersion.HasDefaultValueSql("randomblob(8)");
+                }
             });
         }
     }

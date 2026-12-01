@@ -111,6 +111,22 @@ namespace Attendance.Core
             };
         }
 
+        [HttpPost("{id:guid}/approve")]
+        // TODO 新增 response 類型
+        public async Task<ActionResult<LeaveApplicationDto>> ApproveLeaveApplication([FromRoute] Guid id,
+            [FromBody] ApproveLeaveApplicationRequest request)
+        {
+            throw new NotImplementedException();
+        }
+
+        [HttpPost("{id:guid}/reject")]
+        // TODO 新增 response 類型
+        public async Task<ActionResult<LeaveApplicationDto>> RejectLeaveApplication([FromRoute] Guid id,
+            [FromBody] RejectLeaveApplicationRequest request)
+        {
+            throw new NotImplementedException();
+        }
+
         /// <summary>回傳和 [Required] 驗證失敗相同格式的 400，前端可以用同一套方式顯示欄位錯誤。</summary>
         private ActionResult FieldError(string field, string message)
         {
