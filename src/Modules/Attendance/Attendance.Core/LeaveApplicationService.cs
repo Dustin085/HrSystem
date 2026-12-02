@@ -155,7 +155,12 @@ namespace Attendance.Core
             }
 
             leave.Approve(reviewerId, now);
-            await _repository.SaveChangesAsync();
+            // 從讀取到儲存之間，申請可能已被其他請求修改（例如另一位主管同時審核），
+            // 這時 RowVersion 不同，不會寫入，避免後面的人覆蓋前面的結果
+            if (!await _repository.TrySaveChangesAsync())
+            {
+                return ApproveLeaveApplicationError.ConcurrencyConflict;
+            }
             return leave.ToDto();
         }
 
@@ -197,7 +202,11 @@ namespace Attendance.Core
             }
 
             leave.Reject(reviewerId, rejectReason, now);
-            await _repository.SaveChangesAsync();
+            // 並行衝突的說明見 ApproveAsync
+            if (!await _repository.TrySaveChangesAsync())
+            {
+                return RejectLeaveApplicationError.ConcurrencyConflict;
+            }
             return leave.ToDto();
         }
 
@@ -219,7 +228,11 @@ namespace Attendance.Core
             }
 
             leave.Withdraw();
-            await _repository.SaveChangesAsync();
+            // 並行衝突的說明見 ApproveAsync
+            if (!await _repository.TrySaveChangesAsync())
+            {
+                return WithdrawLeaveApplicationError.ConcurrencyConflict;
+            }
             return leave.ToDto();
         }
     }

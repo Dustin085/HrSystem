@@ -48,6 +48,9 @@ namespace Attendance.Core
         ///
         /// Serializable 交易同時執行時，SQL Server 可能判定死結並中止其中一個；
         /// 被中止的交易會由 execution strategy（EnableRetryOnFailure）整段重試。
+        ///
+        /// 這裡不處理 DbUpdateConcurrencyException：Serializable 交易重新讀取後會鎖住這一筆，
+        /// 其他請求要等交易結束才能修改，所以儲存時 RowVersion 不會不同。
         /// </summary>
         /// <param name="leave">由 <see cref="FindAsync"/> 取得、正在被追蹤的申請。</param>
         /// <returns>
@@ -94,9 +97,24 @@ namespace Attendance.Core
             });
         }
 
-        internal Task SaveChangesAsync()
+        /// <summary>
+        /// 儲存變更。儲存時如果發現資料已被其他請求修改（RowVersion 不同），回傳 false，不會寫入任何資料。
+        ///
+        /// 在這裡把 EF Core 的例外轉成結果，Service 就不需要知道 DbUpdateConcurrencyException。
+        /// 回傳 false 之後，DbContext 裡的 entity 仍是修改後、未儲存的狀態；
+        /// DbContext 是 Scoped，請求結束就會丟棄，所以不需要還原。同一個請求裡不要再儲存。
+        /// </summary>
+        internal async Task<bool> TrySaveChangesAsync()
         {
-            return _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync();
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return false;
+            }
         }
     }
 }

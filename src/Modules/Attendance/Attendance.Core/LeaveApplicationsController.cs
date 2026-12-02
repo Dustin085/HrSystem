@@ -168,6 +168,8 @@ namespace Attendance.Core
                         title: "申請人不在職",
                         detail: "申請人在送出後到職日或離職日有異動，請假期間內有不在職的日子。"),
 
+                ApproveLeaveApplicationError.ConcurrencyConflict => ConcurrencyConflict(),
+
                 _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
             };
         }
@@ -213,6 +215,8 @@ namespace Attendance.Core
                 RejectLeaveApplicationError.ReviewerNotEmployed =>
                     FieldError(nameof(request.ReviewerId), "審核人今天不是在職狀態。"),
 
+                RejectLeaveApplicationError.ConcurrencyConflict => ConcurrencyConflict(),
+
                 _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
             };
         }
@@ -241,8 +245,21 @@ namespace Attendance.Core
                         statusCode: StatusCodes.Status409Conflict,
                         title: "請假申請無法撤回",
                         detail: "只有草稿、待審核或已退回的請假申請可以撤回。"),
+                WithdrawLeaveApplicationError.ConcurrencyConflict => ConcurrencyConflict(),
                 _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
             };
+        }
+
+        /// <summary>
+        /// 處理申請期間，申請已被其他請求修改。用 409：資源目前的狀態和這次請求衝突。
+        /// 之後加上 ETag（If-Match）時，「客戶端看到的是舊版本」改回 412，不使用這個方法。
+        /// </summary>
+        private ObjectResult ConcurrencyConflict()
+        {
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "請假申請已被其他人處理",
+                detail: "處理期間這張請假申請已被修改，請重新整理後再試一次。");
         }
 
         /// <summary>回傳和 [Required] 驗證失敗相同格式的 400，前端可以用同一套方式顯示欄位錯誤。</summary>
