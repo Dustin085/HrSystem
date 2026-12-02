@@ -8,7 +8,7 @@
         SelfReviewNotAllowed, // 審核人不能是申請人自己
         ReviewerNotFound,
         ReviewerNotEmployed, // 審核人今天不在職
-        ConcurrencyConflict, // 儲存時發現申請已被其他請求修改（例如另一位主管同時審核）
+        ConcurrencyConflict, // 使用者開啟後申請已被修改；檢查的時機見 ApproveLeaveApplicationError
 
         // 沒有 EmployeeNotFound / EmployeeNotEmployedOnDateRange：
         // 退回不會讓申請產生效力，申請人離職或資料找不到時，反而更需要能退回，

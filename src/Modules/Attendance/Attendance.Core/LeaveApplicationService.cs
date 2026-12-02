@@ -62,13 +62,13 @@ namespace Attendance.Core
             var leave = new LeaveApplication(employeeId, type, dateRange, reason);
             await _repository.AddAsync(leave);
 
-            return leave.ToDto();
+            return leave.ToDto(_repository.GetVersion(leave));
         }
 
         public async Task<LeaveApplicationDto?> GetByIdAsync(Guid id)
         {
             var leave = await _repository.FindAsync(id);
-            return leave?.ToDto();
+            return leave?.ToDto(_repository.GetVersion(leave));
         }
 
         /// <summary>
@@ -98,7 +98,7 @@ namespace Attendance.Core
 
             return await _repository.TrySubmitWithoutOverlapAsync(leave) switch
             {
-                TrySubmitOutcome.Submitted => leave.ToDto(),
+                TrySubmitOutcome.Submitted => leave.ToDto(_repository.GetVersion(leave)),
                 TrySubmitOutcome.InvalidStatus => SubmitLeaveApplicationError.InvalidStatus,
                 TrySubmitOutcome.Overlapping => SubmitLeaveApplicationError.Overlapping,
                 var outcome => throw new InvalidOperationException($"未處理的送出結果：{outcome}"),
@@ -106,17 +106,27 @@ namespace Attendance.Core
         }
 
         /// <summary>
-        /// 核准申請
+        /// 核准申請（待審核 → 已核准）。
         /// TODO: reviewerId 之後從登入資訊取得，例如 ICurrentUser
         /// </summary>
+        /// <param name="version">客戶端查詢時拿到的版本，確認核准的是使用者看到的內容。</param>
         public async Task<Result<LeaveApplicationDto, ApproveLeaveApplicationError>> ApproveAsync(
             Guid leaveId,
-            Guid reviewerId)
+            Guid reviewerId,
+            byte[] version)
         {
             var leave = await _repository.FindAsync(leaveId);
             if (leave is null)
             {
                 return ApproveLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            // 版本不同代表使用者開啟後申請已被修改，後面的檢查都是針對使用者沒看過的內容，所以最先檢查，
+            // 也省下後面跨模組的查詢。
+            // 這裡通過後，EF 記錄的 OriginalValue 就等於客戶端的版本，儲存時的 WHERE 會用它比對，
+            // 不需要另外設定；比對之後、儲存之前被修改的情況，由 TrySaveChangesAsync 擋下。
+            if (!_repository.IsCurrentVersion(leave, version))
+            {
+                return ApproveLeaveApplicationError.ConcurrencyConflict;
             }
             if (!leave.CanApprove)
             {
@@ -161,7 +171,7 @@ namespace Attendance.Core
             {
                 return ApproveLeaveApplicationError.ConcurrencyConflict;
             }
-            return leave.ToDto();
+            return leave.ToDto(_repository.GetVersion(leave));
         }
 
         /// <summary>
@@ -169,15 +179,22 @@ namespace Attendance.Core
         /// 不檢查申請人：退回不會讓申請產生效力，申請人離職或找不到時更需要能退回。
         /// TODO: reviewerId 之後從登入資訊取得，例如 ICurrentUser
         /// </summary>
+        /// <param name="version">客戶端查詢時拿到的版本，說明見 ApproveAsync。</param>
         public async Task<Result<LeaveApplicationDto, RejectLeaveApplicationError>> RejectAsync(
             Guid leaveId,
             Guid reviewerId,
-            string rejectReason)
+            string rejectReason,
+            byte[] version)
         {
             var leave = await _repository.FindAsync(leaveId);
             if (leave is null)
             {
                 return RejectLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            // 版本比對的說明見 ApproveAsync
+            if (!_repository.IsCurrentVersion(leave, version))
+            {
+                return RejectLeaveApplicationError.ConcurrencyConflict;
             }
             if (!leave.CanReject)
             {
@@ -207,7 +224,7 @@ namespace Attendance.Core
             {
                 return RejectLeaveApplicationError.ConcurrencyConflict;
             }
-            return leave.ToDto();
+            return leave.ToDto(_repository.GetVersion(leave));
         }
 
         /// <summary>
@@ -215,12 +232,20 @@ namespace Attendance.Core
         /// 不檢查申請人是否存在或在職：撤回不會讓申請產生效力，申請人離職時更需要能撤回。
         /// TODO: 加入登入功能後，只有申請人本人可以撤回。
         /// </summary>
-        public async Task<Result<LeaveApplicationDto, WithdrawLeaveApplicationError>> WithdrawAsync(Guid leaveId)
+        /// <param name="version">客戶端查詢時拿到的版本，說明見 ApproveAsync。</param>
+        public async Task<Result<LeaveApplicationDto, WithdrawLeaveApplicationError>> WithdrawAsync(
+            Guid leaveId,
+            byte[] version)
         {
             var leave = await _repository.FindAsync(leaveId);
             if (leave is null)
             {
                 return WithdrawLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            // 版本比對的說明見 ApproveAsync
+            if (!_repository.IsCurrentVersion(leave, version))
+            {
+                return WithdrawLeaveApplicationError.ConcurrencyConflict;
             }
             if (!leave.CanWithdraw)
             {
@@ -233,7 +258,7 @@ namespace Attendance.Core
             {
                 return WithdrawLeaveApplicationError.ConcurrencyConflict;
             }
-            return leave.ToDto();
+            return leave.ToDto(_repository.GetVersion(leave));
         }
     }
 }

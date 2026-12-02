@@ -116,5 +116,26 @@ namespace Attendance.Core
                 return false;
             }
         }
+
+        /// <summary>
+        /// 取得申請目前的版本（RowVersion），回傳給客戶端，之後修改時再送回來比對。
+        ///
+        /// RowVersion 是 shadow property，值只存在 change tracker 裡，不會查詢資料庫：
+        /// 讀取時和其他欄位一起讀出，儲存後 EF 會用 OUTPUT 讀回新的值。
+        /// 所以 leave 必須是這個 DbContext 正在追蹤的物件；AsNoTracking 查出來的物件會得到 null。
+        /// </summary>
+        internal byte[] GetVersion(LeaveApplication leave)
+        {
+            return _db.Entry(leave).Property<byte[]>("RowVersion").CurrentValue;
+        }
+
+        /// <summary>
+        /// 申請目前的版本是否等於客戶端送來的版本。
+        /// 用 SequenceEqual 比較內容；byte[] 的 == 比較的是參考，永遠不會相等。
+        /// </summary>
+        internal bool IsCurrentVersion(LeaveApplication leave, byte[] version)
+        {
+            return GetVersion(leave).AsSpan().SequenceEqual(version);
+        }
     }
 }

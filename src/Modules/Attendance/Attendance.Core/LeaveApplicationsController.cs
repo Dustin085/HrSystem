@@ -125,7 +125,7 @@ namespace Attendance.Core
         {
             // [Required] 已經保證 ReviewerId 不是 null。
             // 但編譯器不知道，對 Nullable<Guid> 取 .Value 會出現 CS8629，所以用 ! 告訴它不會是 null。
-            var result = await _leaveApplicationService.ApproveAsync(id, request.ReviewerId!.Value);
+            var result = await _leaveApplicationService.ApproveAsync(id, request.ReviewerId!.Value, request.Version);
 
             if (result.IsSuccess)
             {
@@ -187,7 +187,7 @@ namespace Attendance.Core
             [FromBody] RejectLeaveApplicationRequest request)
         {
             // ! 的原因同 ApproveLeaveApplication
-            var result = await _leaveApplicationService.RejectAsync(id, request.ReviewerId!.Value, request.RejectReason);
+            var result = await _leaveApplicationService.RejectAsync(id, request.ReviewerId!.Value, request.RejectReason, request.Version);
 
             if (result.IsSuccess)
             {
@@ -227,11 +227,13 @@ namespace Attendance.Core
         /// </summary>
         [HttpPost("{id:guid}/withdraw")]
         [ProducesResponseType<LeaveApplicationDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-        public async Task<ActionResult<LeaveApplicationDto>> WithdrawLeaveApplication([FromRoute] Guid id)
+        public async Task<ActionResult<LeaveApplicationDto>> WithdrawLeaveApplication([FromRoute] Guid id,
+            [FromBody] WithdrawLeaveApplicationRequest request)
         {
-            var result = await _leaveApplicationService.WithdrawAsync(id);
+            var result = await _leaveApplicationService.WithdrawAsync(id, request.Version);
             if (result.IsSuccess)
             {
                 return Ok(result.Value);
@@ -251,15 +253,16 @@ namespace Attendance.Core
         }
 
         /// <summary>
-        /// 處理申請期間，申請已被其他請求修改。用 409：資源目前的狀態和這次請求衝突。
-        /// 之後加上 ETag（If-Match）時，「客戶端看到的是舊版本」改回 412，不使用這個方法。
+        /// 使用者開啟後申請已被修改：送來的版本不是最新的，或處理期間被其他請求修改。
+        /// 兩種情況對使用者都是「請重新整理」，所以共用同一個回應。
+        /// 用 409：版本放在 body，不是 HTTP 的 precondition（If-Match），所以不用 412。
         /// </summary>
         private ObjectResult ConcurrencyConflict()
         {
             return Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "請假申請已被其他人處理",
-                detail: "處理期間這張請假申請已被修改，請重新整理後再試一次。");
+                detail: "這張請假申請在你開啟後已被修改，請重新整理後再試一次。");
         }
 
         /// <summary>回傳和 [Required] 驗證失敗相同格式的 400，前端可以用同一套方式顯示欄位錯誤。</summary>

@@ -4,7 +4,7 @@ namespace Attendance.Core
 {
     internal static class LeaveApplicationMapping
     {
-        public static LeaveApplicationDto ToDto(this LeaveApplication leave)
+        public static LeaveApplicationDto ToDto(this LeaveApplication leave, byte[] version)
         {
             return new(
                 leave.Id,
@@ -17,7 +17,8 @@ namespace Attendance.Core
                 leave.DateRange.Duration,
                 leave.ReviewerId,
                 leave.ReviewedAt,
-                leave.RejectReason);
+                leave.RejectReason,
+                version);
         }
     }
 }
