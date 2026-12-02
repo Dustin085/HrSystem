@@ -375,7 +375,8 @@ public class LeaveApplicationTests
     [Theory]
     [InlineData(LeaveApplicationStatus.Draft)]
     [InlineData(LeaveApplicationStatus.Submitted)]
-    internal void Withdraw_InDraftOrSubmitted_StatusIsWithdrawn(LeaveApplicationStatus status)
+    [InlineData(LeaveApplicationStatus.Rejected)]
+    internal void Withdraw_InDraftSubmittedOrRejected_StatusIsWithdrawn(LeaveApplicationStatus status)
     {
         var leave = CreateLeaveInStatus(status);
 
@@ -384,8 +385,18 @@ public class LeaveApplicationTests
         Assert.Equal(LeaveApplicationStatus.Withdrawn, leave.Status);
     }
 
+    [Fact]
+    public void Withdraw_WhenRejected_KeepsRejectReason()
+    {
+        var leave = CreateLeaveInStatus(LeaveApplicationStatus.Rejected);
+        var rejectReason = leave.RejectReason;
+
+        leave.Withdraw();
+
+        Assert.Equal(rejectReason, leave.RejectReason);
+    }
+
     [Theory]
-    [InlineData(LeaveApplicationStatus.Rejected)]
     [InlineData(LeaveApplicationStatus.Approved)]
     [InlineData(LeaveApplicationStatus.Withdrawn)]
     internal void Withdraw_InOtherStatus_ThrowsInvalidOperationException(LeaveApplicationStatus status)

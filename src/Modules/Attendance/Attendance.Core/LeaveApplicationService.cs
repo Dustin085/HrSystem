@@ -200,5 +200,27 @@ namespace Attendance.Core
             await _repository.SaveChangesAsync();
             return leave.ToDto();
         }
+
+        /// <summary>
+        /// 撤回申請（草稿、待審核或已退回 → 已撤回）。撤回後不能再送出。
+        /// 不檢查申請人是否存在或在職：撤回不會讓申請產生效力，申請人離職時更需要能撤回。
+        /// TODO: 加入登入功能後，只有申請人本人可以撤回。
+        /// </summary>
+        public async Task<Result<LeaveApplicationDto, WithdrawLeaveApplicationError>> WithdrawAsync(Guid leaveId)
+        {
+            var leave = await _repository.FindAsync(leaveId);
+            if (leave is null)
+            {
+                return WithdrawLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            if (!leave.CanWithdraw)
+            {
+                return WithdrawLeaveApplicationError.InvalidStatus;
+            }
+
+            leave.Withdraw();
+            await _repository.SaveChangesAsync();
+            return leave.ToDto();
+        }
     }
 }

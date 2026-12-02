@@ -217,6 +217,34 @@ namespace Attendance.Core
             };
         }
 
+        /// <summary>
+        /// 撤回請假申請（草稿、待審核或已退回 → 已撤回）。
+        /// TODO: 加入登入功能後，只有申請人本人可以撤回。
+        /// </summary>
+        [HttpPost("{id:guid}/withdraw")]
+        [ProducesResponseType<LeaveApplicationDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+        public async Task<ActionResult<LeaveApplicationDto>> WithdrawLeaveApplication([FromRoute] Guid id)
+        {
+            var result = await _leaveApplicationService.WithdrawAsync(id);
+            if (result.IsSuccess)
+            {
+                return Ok(result.Value);
+            }
+
+            return result.Error.Value switch
+            {
+                WithdrawLeaveApplicationError.LeaveApplicationNotFound => NotFound(),
+                WithdrawLeaveApplicationError.InvalidStatus =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "請假申請無法撤回",
+                        detail: "只有草稿、待審核或已退回的請假申請可以撤回。"),
+                _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
+            };
+        }
+
         /// <summary>回傳和 [Required] 驗證失敗相同格式的 400，前端可以用同一套方式顯示欄位錯誤。</summary>
         private ActionResult FieldError(string field, string message)
         {

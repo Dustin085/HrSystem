@@ -20,8 +20,10 @@ namespace Attendance.Core
             or LeaveApplicationStatus.Rejected;
         public bool CanSubmit => Status is LeaveApplicationStatus.Draft
             or LeaveApplicationStatus.Rejected;
+        // 已退回也可以撤回：申請人決定不請了，否則申請會一直停在已退回
         public bool CanWithdraw => Status is LeaveApplicationStatus.Draft
-            or LeaveApplicationStatus.Submitted;
+            or LeaveApplicationStatus.Submitted
+            or LeaveApplicationStatus.Rejected;
         public bool CanReject => Status is LeaveApplicationStatus.Submitted;
         public bool CanApprove => Status is LeaveApplicationStatus.Submitted;
 
@@ -114,8 +116,9 @@ namespace Attendance.Core
         {
             if (!CanWithdraw)
             {
-                throw new InvalidOperationException("只有草稿或待審核的請假申請可以撤回。");
+                throw new InvalidOperationException("只有草稿、待審核或已退回的請假申請可以撤回。");
             }
+            // 從已退回撤回時，保留審核人、審核時間和退回原因，作為歷史紀錄
             Status = LeaveApplicationStatus.Withdrawn;
         }
 
