@@ -40,14 +40,14 @@ namespace Attendance.Core
                 return CreateLeaveApplicationError.InvalidDateRange;
             }
             if (type is LeaveApplicationType.PersonalLeave
-                && dateRange.Duration > LeaveApplicationConstraints.MaxPersonalLeaveDays)
-            {
-                return CreateLeaveApplicationError.ExceedMaxPersonalLeaveDays;
-            }
-            if (type is LeaveApplicationType.PersonalLeave
                 && string.IsNullOrWhiteSpace(reason))
             {
                 return CreateLeaveApplicationError.PersonalLeaveWithoutReason;
+            }
+            if (type is LeaveApplicationType.PersonalLeave
+                && dateRange.Duration > LeaveApplicationConstraints.MaxPersonalLeaveDays)
+            {
+                return CreateLeaveApplicationError.ExceedMaxPersonalLeaveDays;
             }
 
             var isEmployed = await _employeeDirectory.IsEmployedThroughoutAsync(employeeId, dateRange.Start, dateRange.End);
@@ -62,6 +62,75 @@ namespace Attendance.Core
             var leave = new LeaveApplication(employeeId, type, dateRange, reason);
             await _repository.AddAsync(leave);
 
+            return leave.ToDto(_repository.GetVersion(leave));
+        }
+
+        /// <summary>
+        /// 修改請假申請的內容（假別、期間、理由），只有草稿或已退回可以修改，狀態不變。
+        /// 輸入的驗證規則和 CreateAsync 相同；重疊同樣不在這裡檢查，送出時才檢查。
+        /// 修改已退回的申請時保留審核人與退回原因，讓申請人修改時還看得到退回的理由；重新送出時才清除。
+        /// TODO: 加入登入功能後，只有申請人本人可以修改。
+        /// </summary>
+        public async Task<Result<LeaveApplicationDto, UpdateLeaveApplicationError>> UpdateAsync(Guid leaveId, UpdateLeaveApplicationRequest request)
+        {
+            // [Required] 已經驗證過以下屬性的存在
+            var type = request.Type!.Value;
+            var start = request.Start!.Value;
+            var end = request.End!.Value;
+            var reason = request.Reason;
+            var version = request.Version;
+
+            var leave = await _repository.FindAsync(leaveId);
+            if (leave is null)
+            {
+                return UpdateLeaveApplicationError.LeaveApplicationNotFound;
+            }
+            if (!_repository.IsCurrentVersion(leave, version))
+            {
+                return UpdateLeaveApplicationError.ConcurrencyConflict;
+            }
+            if (!leave.CanEdit)
+            {
+                return UpdateLeaveApplicationError.InvalidStatus;
+            }
+
+            if (!Enum.IsDefined(type))
+            {
+                return UpdateLeaveApplicationError.UnknownLeaveType;
+            }
+            if (!DateRange.TryCreate(start, end, out DateRange dateRange))
+            {
+                return UpdateLeaveApplicationError.InvalidDateRange;
+            }
+            if (type is LeaveApplicationType.PersonalLeave && string.IsNullOrWhiteSpace(reason))
+            {
+                return UpdateLeaveApplicationError.PersonalLeaveWithoutReason;
+            }
+            if (type is LeaveApplicationType.PersonalLeave
+                && dateRange.Duration > LeaveApplicationConstraints.MaxPersonalLeaveDays)
+            {
+                return UpdateLeaveApplicationError.ExceedMaxPersonalLeaveDays;
+            }
+
+            // 期間可能改變，原本通過的在職檢查不再成立，所以重新檢查
+            var isEmployed = await _employeeDirectory.IsEmployedThroughoutAsync(
+                leave.EmployeeId,
+                dateRange.Start,
+                dateRange.End);
+            if (isEmployed is null)
+            {
+                return UpdateLeaveApplicationError.EmployeeNotFound;
+            }
+            if (isEmployed is false)
+            {
+                return UpdateLeaveApplicationError.EmployeeNotEmployedOnDateRange;
+            }
+
+            leave.Update(type, dateRange, reason);
+            if (!await _repository.TrySaveChangesAsync())
+            {
+                return UpdateLeaveApplicationError.ConcurrencyConflict;
+            }
             return leave.ToDto(_repository.GetVersion(leave));
         }
 

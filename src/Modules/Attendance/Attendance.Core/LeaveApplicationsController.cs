@@ -37,11 +37,11 @@ namespace Attendance.Core
                 CreateLeaveApplicationError.InvalidDateRange =>
                     FieldError(nameof(request.End), "結束日不能早於開始日。"),
 
-                CreateLeaveApplicationError.ExceedMaxPersonalLeaveDays =>
-                    FieldError(nameof(request.End), $"事假最多 {LeaveApplicationConstraints.MaxPersonalLeaveDays} 天。"),
-
                 CreateLeaveApplicationError.PersonalLeaveWithoutReason =>
                     FieldError(nameof(request.Reason), "事假必須填寫請假理由。"),
+
+                CreateLeaveApplicationError.ExceedMaxPersonalLeaveDays =>
+                    FieldError(nameof(request.End), $"事假最多 {LeaveApplicationConstraints.MaxPersonalLeaveDays} 天。"),
 
                 CreateLeaveApplicationError.EmployeeNotFound =>
                     FieldError(nameof(request.EmployeeId), "找不到此員工。"),
@@ -60,6 +60,66 @@ namespace Attendance.Core
         {
             var leave = await _leaveApplicationService.GetByIdAsync(id);
             return leave is null ? NotFound() : leave;
+        }
+
+        /// <summary>
+        /// 修改請假申請（只有草稿或已退回可以修改）。PUT 是整筆取代，所有欄位都要送。
+        /// TODO: 加入登入功能後，只有申請人本人可以修改。
+        /// </summary>
+        [HttpPut("{id:guid}")]
+        [ProducesResponseType<LeaveApplicationDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+        public async Task<ActionResult<LeaveApplicationDto>> UpdateLeaveApplication(
+            [FromRoute] Guid id,
+            [FromBody] UpdateLeaveApplicationRequest request)
+        {
+            var result = await _leaveApplicationService.UpdateAsync(id, request);
+
+            if (result.IsSuccess)
+            {
+                return Ok(result.Value);
+            }
+
+            // 400／409 的判斷原則同 ApproveLeaveApplication；欄位錯誤的訊息和 CreateLeaveApplication 相同
+            return result.Error.Value switch
+            {
+                UpdateLeaveApplicationError.LeaveApplicationNotFound => NotFound(),
+
+                UpdateLeaveApplicationError.ConcurrencyConflict => ConcurrencyConflict(),
+
+                UpdateLeaveApplicationError.InvalidStatus =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "請假申請無法修改",
+                        detail: "只有草稿或已退回的請假申請可以修改。"),
+
+                UpdateLeaveApplicationError.UnknownLeaveType =>
+                    FieldError(nameof(request.Type), "無效的假別。"),
+
+                UpdateLeaveApplicationError.InvalidDateRange =>
+                    FieldError(nameof(request.End), "結束日不能早於開始日。"),
+
+                UpdateLeaveApplicationError.PersonalLeaveWithoutReason =>
+                    FieldError(nameof(request.Reason), "事假必須填寫請假理由。"),
+
+                UpdateLeaveApplicationError.ExceedMaxPersonalLeaveDays =>
+                    FieldError(nameof(request.End), $"事假最多 {LeaveApplicationConstraints.MaxPersonalLeaveDays} 天。"),
+
+                // 不用 404 的原因同 SubmitLeaveApplication；也不是欄位錯誤，因為員工不是這次輸入的值
+                UpdateLeaveApplicationError.EmployeeNotFound =>
+                    Problem(
+                        statusCode: StatusCodes.Status409Conflict,
+                        title: "找不到申請人",
+                        detail: "找不到此請假申請的申請人。"),
+
+                // 改日期就可能成功，所以是欄位錯誤（和 Create 相同）
+                UpdateLeaveApplicationError.EmployeeNotEmployedOnDateRange =>
+                    FieldError(nameof(request.End), "請假期間內有此員工不在職的日子（尚未到職或已離職）。"),
+
+                _ => throw new InvalidOperationException($"未處理的錯誤：{result.Error}"),
+            };
         }
 
         /// <summary>送出請假申請（草稿或已退回 → 待審核）。</summary>
